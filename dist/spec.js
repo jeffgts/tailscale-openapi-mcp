@@ -6,9 +6,14 @@ import { join } from "node:path";
 import { parse } from "yaml";
 export const SPEC_URL = process.env.TS_OPENAPI_URL ??
     "https://api.tailscale.com/api/v2?outputOpenapiSchema=true";
+/** Override the default on-disk OpenAPI cache directory with TS_MCP_CACHE. */
 const CACHE_DIR = process.env.TS_MCP_CACHE ?? join(homedir(), ".cache", "tailscale-api-mcp");
 const CACHE_FILE = join(CACHE_DIR, "openapi.yaml");
 const METHODS = ["get", "put", "post", "delete", "patch", "options", "head"];
+/**
+ * Fetch the configured OpenAPI document and cache its original text.
+ * If fetching or caching fails, use the last saved document so the server can start offline.
+ */
 async function fetchText() {
     try {
         const res = await fetch(SPEC_URL, { headers: { accept: "application/yaml, application/json" } });
@@ -29,6 +34,10 @@ async function fetchText() {
         }
     }
 }
+/**
+ * Parse the OpenAPI document into tool-friendly operations and indexes.
+ * Component schemas are cloned before dereferencing so get_schema can preserve their $ref values.
+ */
 export async function loadSpec() {
     const text = await fetchText();
     const hash = createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -69,7 +78,10 @@ export async function loadSpec() {
         tags: (raw.tags ?? []).map((t) => ({ name: t.name, description: (t.description ?? "").trim() })),
     };
 }
-/** Token-overlap scoring; enough for ~200 operations. */
+/**
+ * Rank operations by token overlap in their ID, summary/path, and description.
+ * Tag and method filters are exact matches (case-insensitive for tags).
+ */
 export function search(spec, query, filter = {}) {
     const terms = query.toLowerCase().split(/\W+/).filter(Boolean);
     return spec.operations
@@ -93,7 +105,7 @@ export function search(spec, query, filter = {}) {
         .filter((x) => !terms.length || x.score > 0)
         .sort((a, b) => b.score - a.score);
 }
-/** Truncate nesting so large schemas (e.g. Device) stay readable. */
+/** Return a copy with nested arrays and objects shortened at the requested depth. */
 export function limitDepth(value, depth) {
     if (depth < 0)
         return "…";
@@ -104,6 +116,7 @@ export function limitDepth(value, depth) {
     }
     return value;
 }
+/** Build a basic authenticated curl command for an API operation. */
 export function curlExample(op) {
     const url = `https://api.tailscale.com/api/v2${op.path.replace(/\{tailnet\}/, "-")}`;
     const body = ["POST", "PUT", "PATCH"].includes(op.method) ? ` \\\n  -H "Content-Type: application/json" -d '{}'` : "";
