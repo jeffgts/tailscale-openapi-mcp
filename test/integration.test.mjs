@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -71,7 +71,7 @@ test("MCP server exposes tools, guidance, and prompts using the loaded OpenAPI s
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [join(projectRoot, "dist", "index.js")],
-    cwd: projectRoot,
+    cwd: cacheDir,
     env: {
       ...process.env,
       TS_OPENAPI_URL: `http://127.0.0.1:${address.port}/openapi.json`,
@@ -149,4 +149,13 @@ test("MCP server exposes tools, guidance, and prompts using the loaded OpenAPI s
   const refresh = JSON.parse(text(await call("refresh_spec")));
   assert.deepEqual(refresh.added, ["deleteDevice"]);
   assert.deepEqual(refresh.removed, []);
+
+  const loggedRequests = (await readFile(join(cacheDir, "logs", "requests.log"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert(loggedRequests.every(({ timestamp }) => !Number.isNaN(Date.parse(timestamp))));
+  assert(loggedRequests.some(({ request }) => request.method === "tools/call" && request.params.name === "list_tags"));
+  assert(loggedRequests.some(({ request }) => request.method === "resources/read"));
+  assert(loggedRequests.some(({ request }) => request.method === "prompts/get"));
 });

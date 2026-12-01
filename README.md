@@ -22,6 +22,10 @@ The server communicates over MCP stdio. Configure your MCP host to launch
 `node /absolute/path/to/tailscale-api-mcp/dist/index.js`, or install the package
 and use the `tailscale-api-mcp` executable.
 
+Incoming MCP requests are appended as JSON Lines to `./logs/requests.log`,
+relative to the server's working directory. Entries include the complete
+request parameters, so treat this file as potentially sensitive.
+
 At startup it downloads the OpenAPI document from
 `https://api.tailscale.com/api/v2?outputOpenapiSchema=true`. Set
 `TS_OPENAPI_URL` to use another compatible OpenAPI document. The original

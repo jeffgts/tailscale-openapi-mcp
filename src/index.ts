@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import { HINTS } from "./hints.js";
 import { curlExample, limitDepth, loadSpec, search, type Spec } from "./spec.js";
@@ -8,6 +11,33 @@ import { curlExample, limitDepth, loadSpec, search, type Spec } from "./spec.js"
 // Load the API description once at startup; refresh_spec replaces this snapshot on demand.
 let spec: Spec = await loadSpec();
 const server = new McpServer({ name: "tailscale-api-mcp", version: "0.1.0" });
+const logDirectory = join(process.cwd(), "logs");
+const logFile = join(logDirectory, "requests.log");
+mkdirSync(logDirectory, { recursive: true });
+
+const transport: Transport = new Proxy(new StdioServerTransport(), {
+  set(target, property, value: unknown) {
+    if (property === "onmessage" && typeof value === "function") {
+      const handler = value as NonNullable<Transport["onmessage"]>;
+      target.onmessage = (message) => {
+        if ("method" in message) {
+          try {
+            appendFileSync(
+              logFile,
+              `${JSON.stringify({ timestamp: new Date().toISOString(), request: message })}\n`,
+              "utf8",
+            );
+          } catch (error) {
+            console.error("Failed to write MCP request log:", error);
+          }
+        }
+        handler(message);
+      };
+      return true;
+    }
+    return Reflect.set(target, property, value);
+  },
+});
 
 // Tool results use text JSON so clients can consume full OpenAPI-derived values consistently.
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
@@ -163,4 +193,4 @@ server.registerPrompt(
   },
 );
 
-await server.connect(new StdioServerTransport());
+await server.connect(transport);
