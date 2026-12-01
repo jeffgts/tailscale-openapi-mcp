@@ -5,6 +5,22 @@ AI client as searchable tools, a guidance resource, and an implementation
 prompt. It does not call the Tailscale API itself; it helps clients discover
 endpoints, understand their schemas and OAuth scopes, and prepare requests.
 
+## Usage example with VS Code
+
+```json
+{
+  "servers": {
+    "tailscale-api": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "/path/to/tailscale-openapi-mcp/dist/index.js"
+      ]
+    }
+  }
+}
+```
+
 ## Requirements
 
 - Node.js 24 or newer
